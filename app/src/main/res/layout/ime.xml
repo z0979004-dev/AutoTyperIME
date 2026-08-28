@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:orientation="vertical"
+    android:background="#202124"
+    android:padding="4dp"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content">
+
+    <LinearLayout
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:layout_width="match_parent"
+        android:layout_height="52dp">
+
+        <Button
+            android:id="@+id/clipboard"
+            android:text="📋"
+            android:layout_width="52dp"
+            android:layout_height="match_parent"/>
+
+        <TextView
+            android:id="@+id/status"
+            android:text="Готов"
+            android:textColor="#FFFFFF"
+            android:gravity="center"
+            android:layout_weight="1"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"/>
+
+        <Button
+            android:id="@+id/startStop"
+            android:text="▶"
+            android:layout_width="72dp"
+            android:layout_height="match_parent"/>
+    </LinearLayout>
+
+    <LinearLayout
+        android:orientation="horizontal"
+        android:layout_width="match_parent"
+        android:layout_height="52dp">
+
+        <Button android:id="@+id/q" android:text="Q" style="@style/Key"/>
+        <Button android:id="@+id/w" android:text="W" style="@style/Key"/>
+        <Button android:id="@+id/e" android:text="E" style="@style/Key"/>
+        <Button android:id="@+id/r" android:text="R" style="@style/Key"/>
+        <Button android:id="@+id/t" android:text="T" style="@style/Key"/>
+        <Button android:id="@+id/y" android:text="Y" style="@style/Key"/>
+        <Button android:id="@+id/u" android:text="U" style="@style/Key"/>
+        <Button android:id="@+id/i" android:text="I" style="@style/Key"/>
+        <Button android:id="@+id/o" android:text="O" style="@style/Key"/>
+        <Button android:id="@+id/p" android:text="P" style="@style/Key"/>
+    </LinearLayout>
+
+    <LinearLayout
+        android:orientation="horizontal"
+        android:layout_width="match_parent"
+        android:layout_height="52dp">
+
+        <Button android:id="@+id/a" android:text="A" style="@style/Key"/>
+        <Button android:id="@+id/s" android:text="S" style="@style/Key"/>
+        <Button android:id="@+id/d" android:text="D" style="@style/Key"/>
+        <Button android:id="@+id/f" android:text="F" style="@style/Key"/>
+        <Button android:id="@+id/g" android:text="G" style="@style/Key"/>
+        <Button android:id="@+id/h" android:text="H" style="@style/Key"/>
+        <Button android:id="@+id/j" android:text="J" style="@style/Key"/>
+        <Button android:id="@+id/k" android:text="K" style="@style/Key"/>
+        <Button android:id="@+id/l" android:text="L" style="@style/Key"/>
+    </LinearLayout>
+
+    <LinearLayout
+        android:orientation="horizontal"
+        android:layout_width="match_parent"
+        android:layout_height="52dp">
+
+        <Button android:id="@+id/space" android:text="SPACE" style="@style/SpaceKey"/>
+        <Button android:id="@+id/backspace" android:text="⌫" style="@style/Key"/>
+        <Button android:id="@+id/enter" android:text="↵" style="@style/Key"/>
+    </LinearLayout>
+</LinearLayout>
