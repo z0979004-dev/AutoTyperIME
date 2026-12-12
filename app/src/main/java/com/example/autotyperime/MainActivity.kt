@@ -47,7 +47,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         val title = TextView(this).apply {
-            text = "AutoTyper Desktop-Style v5"
+            text = "AutoTyper Desktop-Style v6"
             textSize = 21f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.WHITE)
