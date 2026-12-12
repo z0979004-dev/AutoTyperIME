@@ -235,8 +235,11 @@ class AutoTyperIME : InputMethodService() {
     private fun updateStatusText() {
         val pct = if (targetText.isNotEmpty()) ((currentIndex * 100) / targetText.length).coerceIn(0, 100) else 0
         val rangeStr = if (minWords > 0 && maxWords > 0) "$minWords-$maxWords сл." else "весь текст"
-        statusText.text = "[$pct% | $rangeStr] ${targetText.replace("
-", " ").take(48)}"
+        val cleanPreview = targetText.filter { it != '
+' && it != '
+' }
+        val shortPreview = if (cleanPreview.length > 48) cleanPreview.substring(0, 48) else cleanPreview
+        statusText.text = "[$pct% | $rangeStr] $shortPreview"
     }
 
     private fun pasteFromClipboard() {
@@ -402,7 +405,6 @@ class AutoTyperIME : InputMethodService() {
         keyboardContainer.addView(bottomRow)
     }
 
-    // Настоящая десктопная отправка Enter / IME_ACTION_SEND
     private fun sendDesktopEnter() {
         val ic = currentInputConnection ?: return
         ic.finishComposingText()
@@ -494,7 +496,6 @@ class AutoTyperIME : InputMethodService() {
     private fun scheduleNextStep() {
         if (!isTyping) return
 
-        // Дошли до конца текста
         if (currentIndex >= targetText.length) {
             if (autoSendEnabled) {
                 sendDesktopEnter()
@@ -507,7 +508,6 @@ class AutoTyperIME : InputMethodService() {
 
         val ch = targetText[currentIndex]
 
-        // Граница слова: пробел или перевод строки
         if (ch.isWhitespace()) {
             wordsCompletedInMsg++
             while (currentIndex < targetText.length && targetText[currentIndex].isWhitespace()) {
@@ -529,12 +529,10 @@ class AutoTyperIME : InputMethodService() {
                     return
                 }
 
-                // Короткая десктопная пауза между сообщениями
                 val nextMsgDelay = max(90L, (14000L / currentWpm))
                 handler.postDelayed({ scheduleNextStep() }, nextMsgDelay)
                 return
             } else if (hasMoreText) {
-                // Обычный пробел между словами в одном сообщении
                 commitChar(' ')
                 handler.postDelayed({ scheduleNextStep() }, calculateDesktopDelay(' '))
                 return
@@ -556,7 +554,6 @@ class AutoTyperIME : InputMethodService() {
             rebuildKeyboard()
         }
 
-        // Опечатка строго без исправления: ставим соседний символ и идём дальше
         val neighbors = adjacentKeys[lowerChar]
         val outChar = if (typosEnabled && neighbors != null && Random.nextInt(100) < 4) {
             val typo = neighbors.random()
@@ -596,7 +593,6 @@ class AutoTyperIME : InputMethodService() {
         currentInputConnection?.deleteSurroundingText(1, 0)
     }
 
-    // Честный WPM: 1 слово = 5 символов => 60000 / (WPM * 5) = 12000 / WPM мс на символ
     private fun calculateDesktopDelay(ch: Char): Long {
         val msPerChar = 12000.0 / currentWpm
         val jitter = Random.nextDouble(0.85, 1.15)
