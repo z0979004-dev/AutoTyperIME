@@ -10,7 +10,14 @@ import android.os.Bundle
 import android.provider.Settings
 import android.text.InputType
 import android.view.Gravity
-import android.widget.*
+import android.widget.Button
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.SeekBar
+import android.widget.Switch
+import android.widget.TextView
+import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 
 class MainActivity : AppCompatActivity() {
@@ -28,7 +35,7 @@ class MainActivity : AppCompatActivity() {
 
         val prefs = getSharedPreferences("autotyper_prefs", Context.MODE_PRIVATE)
         val density = resources.displayMetrics.density
-        fun dp(v: Int) = (v * density).toInt()
+        fun dp(v: Int): Int = (v * density).toInt()
 
         val scroll = ScrollView(this).apply {
             setBackgroundColor(Color.parseColor("#0F0F12"))
@@ -40,15 +47,15 @@ class MainActivity : AppCompatActivity() {
         }
 
         val title = TextView(this).apply {
-            text = "AutoTyper для Telegram"
-            textSize = 22f
+            text = "AutoTyper Desktop-Style (TG)"
+            textSize = 21f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.WHITE)
-            setPadding(0, 0, 0, dp(16))
+            setPadding(0, 0, 0, dp(14))
         }
 
         val textInput = EditText(this).apply {
-            hint = "Вставь текст для спама / печати..."
+            hint = "Вставь текст для печати в Telegram..."
             setText(prefs.getString("target_text", "привет как дела что делаешь сегодня вечером пойдем гулять или в катку"))
             setTextColor(Color.WHITE)
             setHintTextColor(Color.parseColor("#71717A"))
@@ -79,12 +86,12 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        val savedWpm = prefs.getInt("wpm", 160)
+        val savedWpm = prefs.getInt("wpm", 170)
         val wpmLabel = TextView(this).apply {
             text = "Честная скорость: $savedWpm WPM"
             textSize = 15f
             setTextColor(Color.parseColor("#E4E4E7"))
-            setPadding(0, dp(20), 0, dp(8))
+            setPadding(0, dp(18), 0, dp(8))
         }
 
         val wpmSeek = SeekBar(this).apply {
@@ -100,10 +107,10 @@ class MainActivity : AppCompatActivity() {
         }
 
         val wordsTitle = TextView(this).apply {
-            text = "Слов в одном сообщении (0 = весь текст сразу):"
+            text = "Слов в одном сообщении (0 = весь текст без разбивки):"
             textSize = 14f
             setTextColor(Color.parseColor("#E4E4E7"))
-            setPadding(0, dp(18), 0, dp(8))
+            setPadding(0, dp(16), 0, dp(8))
         }
 
         val rangeRow = LinearLayout(this).apply {
@@ -130,9 +137,9 @@ class MainActivity : AppCompatActivity() {
         }
 
         val maxWordsInput = EditText(this).apply {
-            hint = "До (напр. 7)"
+            hint = "До (напр. 6)"
             inputType = InputType.TYPE_CLASS_NUMBER
-            setText(prefs.getInt("max_words", 7).toString())
+            setText(prefs.getInt("max_words", 6).toString())
             setTextColor(Color.WHITE)
             setHintTextColor(Color.parseColor("#71717A"))
             background = roundedBg("#1C1C22", 12f)
@@ -146,14 +153,14 @@ class MainActivity : AppCompatActivity() {
         rangeRow.addView(maxWordsInput)
 
         val autoSendSwitch = Switch(this).apply {
-            text = "Авто-отправка по Enter после пачки слов"
+            text = "Авто-отправка по Enter в Telegram"
             isChecked = prefs.getBoolean("auto_send", true)
             setTextColor(Color.WHITE)
-            setPadding(0, dp(18), 0, dp(8))
+            setPadding(0, dp(16), 0, dp(8))
         }
 
         val typosSwitch = Switch(this).apply {
-            text = "Опечатки без исправления (на скорости)"
+            text = "Опечатки без исправления (не стирать)"
             isChecked = prefs.getBoolean("typos_enabled", true)
             setTextColor(Color.WHITE)
             setPadding(0, dp(8), 0, dp(20))
@@ -171,9 +178,9 @@ class MainActivity : AppCompatActivity() {
                 dp(50)
             )
             setOnClickListener {
-                val minW = minWordsInput.text.toString().toIntOrNull() ?: 0
-                val maxW = maxWordsInput.text.toString().toIntOrNull() ?: minW
-                val fixedMax = maxOf(minW, maxW)
+                val minW = (minWordsInput.text.toString().toIntOrNull() ?: 0).coerceAtLeast(0)
+                val rawMax = (maxWordsInput.text.toString().toIntOrNull() ?: minW).coerceAtLeast(0)
+                val fixedMax = if (minW == 0 && rawMax == 0) 0 else maxOf(minW, rawMax)
 
                 prefs.edit()
                     .putString("target_text", textInput.text.toString())
@@ -183,12 +190,16 @@ class MainActivity : AppCompatActivity() {
                     .putBoolean("auto_send", autoSendSwitch.isChecked)
                     .putBoolean("typos_enabled", typosSwitch.isChecked)
                     .apply()
-                Toast.makeText(context, "Сохранено! ($minW–$fixedMax слов, ${wpmSeek.progress + 30} WPM)", Toast.LENGTH_SHORT).show()
+                Toast.makeText(
+                    context,
+                    "Сохранено: ${wpmSeek.progress + 30} WPM, слов $minW–$fixedMax",
+                    Toast.LENGTH_SHORT
+                ).show()
             }
         }
 
         val enableImeBtn = Button(this).apply {
-            text = "Выбрать клавиатуру в системе"
+            text = "Открыть выбор клавиатуры Android"
             isAllCaps = false
             textSize = 15f
             background = roundedBg("#2563EB", 14f)

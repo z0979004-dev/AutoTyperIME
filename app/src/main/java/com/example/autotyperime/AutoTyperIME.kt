@@ -3,15 +3,22 @@ package com.example.autotyperime
 import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.inputmethodservice.InputMethodService
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
+import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.ExtractedTextRequest
-import android.widget.*
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.SeekBar
+import android.widget.TextView
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.random.Random
@@ -22,10 +29,16 @@ class AutoTyperIME : InputMethodService() {
 
     private val handler = Handler(Looper.getMainLooper())
     private var isTyping = false
-    private var humanTyposEnabled = true
-    private var targetText = "Привет, это тест максимально беспалевного ввода текста!"
+    private var typosEnabled = true
+    private var autoSendEnabled = true
+    private var targetText = "привет как дела что делаешь сегодня вечером пойдем гулять или в катку"
     private var currentIndex = 0
-    private var baseDelayMs = 95L
+    private var currentWpm = 170
+
+    private var minWords = 3
+    private var maxWords = 6
+    private var wordsCompletedInMsg = 0
+    private var targetWordsForMsg = 4
 
     private var currentMode = LayoutMode.RU
     private var isShifted = false
@@ -35,7 +48,7 @@ class AutoTyperIME : InputMethodService() {
     private lateinit var startStopBtn: Button
     private lateinit var typosBtn: Button
     private lateinit var speedLabel: TextView
-    private lateinit var previewText: TextView
+    private lateinit var statusText: TextView
 
     private val adjacentKeys = mapOf(
         'й' to listOf('ц', 'ф'), 'ц' to listOf('й', 'у', 'ы'), 'у' to listOf('ц', 'к', 'в'),
@@ -61,79 +74,133 @@ class AutoTyperIME : InputMethodService() {
         'n' to listOf('b', 'm', 'h'), 'm' to listOf('n', 'j')
     )
 
-    override fun onCreateInputView(): View {
+    private fun keyBg(colorHex: String, radiusDp: Float = 8f): GradientDrawable {
+        val density = resources.displayMetrics.density
+        return GradientDrawable().apply {
+            setColor(Color.parseColor(colorHex))
+            cornerRadius = radiusDp * density
+        }
+    }
+
+    private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
+
+    private fun reloadPrefs() {
         val prefs = getSharedPreferences("autotyper_prefs", Context.MODE_PRIVATE)
         targetText = prefs.getString("target_text", targetText) ?: targetText
-        humanTyposEnabled = prefs.getBoolean("typos_enabled", true)
-        val initWpm = prefs.getInt("wpm", 110)
-        baseDelayMs = (60000L / (initWpm * 5)).coerceAtLeast(15L)
+        typosEnabled = prefs.getBoolean("typos_enabled", true)
+        autoSendEnabled = prefs.getBoolean("auto_send", true)
+        currentWpm = prefs.getInt("wpm", 170)
+        minWords = prefs.getInt("min_words", 3).coerceAtLeast(0)
+        maxWords = prefs.getInt("max_words", 6).coerceAtLeast(0)
+        if (minWords > 0 && maxWords < minWords) {
+            maxWords = minWords
+        }
+    }
+
+    override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
+        super.onStartInputView(info, restarting)
+        reloadPrefs()
+        if (::speedLabel.isInitialized) {
+            speedLabel.text = "$currentWpm WPM"
+            typosBtn.text = if (typosEnabled) "Опеч: ВКЛ" else "Опеч: ВЫКЛ"
+            updateStatusText()
+        }
+    }
+
+    override fun onCreateInputView(): View {
+        reloadPrefs()
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.parseColor("#141417"))
-            setPadding(6, 6, 6, 12)
+            setBackgroundColor(Color.parseColor("#111114"))
+            setPadding(dp(4), dp(6), dp(4), dp(10))
         }
 
         val topBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setBackgroundColor(Color.parseColor("#222228"))
-            setPadding(8, 6, 8, 6)
+            background = keyBg("#1C1C22", 10f)
+            setPadding(dp(6), dp(5), dp(6), dp(5))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { setMargins(dp(2), 0, dp(2), dp(4)) }
         }
 
         startStopBtn = Button(this).apply {
             text = "START"
-            textSize = 11f
-            setBackgroundColor(Color.parseColor("#16A34A"))
+            isAllCaps = false
+            textSize = 12f
+            typeface = Typeface.DEFAULT_BOLD
+            background = keyBg("#16A34A", 8f)
             setTextColor(Color.WHITE)
-            setPadding(14, 4, 14, 4)
+            setPadding(dp(11), 0, dp(11), 0)
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(34))
             setOnClickListener { toggleTyping() }
+        }
+
+        val resetBtn = Button(this).apply {
+            text = "0%"
+            isAllCaps = false
+            textSize = 11f
+            background = keyBg("#2B2B35", 8f)
+            setTextColor(Color.parseColor("#E4E4E7"))
+            setPadding(dp(8), 0, dp(8), 0)
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(34)).apply {
+                leftMargin = dp(4)
+            }
+            setOnClickListener {
+                currentIndex = 0
+                wordsCompletedInMsg = 0
+                updateStatusText()
+            }
         }
 
         val clipBtn = Button(this).apply {
             text = "Буфер"
+            isAllCaps = false
             textSize = 11f
-            setBackgroundColor(Color.parseColor("#383842"))
+            background = keyBg("#2B2B35", 8f)
             setTextColor(Color.WHITE)
-            setPadding(12, 4, 12, 4)
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { leftMargin = 8 }
+            setPadding(dp(9), 0, dp(9), 0)
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(34)).apply {
+                leftMargin = dp(4)
+            }
             setOnClickListener { pasteFromClipboard() }
         }
 
         typosBtn = Button(this).apply {
-            text = if (humanTyposEnabled) "Опечатки: ВКЛ" else "Опечатки: ВЫКЛ"
+            text = if (typosEnabled) "Опеч: ВКЛ" else "Опеч: ВЫКЛ"
+            isAllCaps = false
             textSize = 11f
-            setBackgroundColor(Color.parseColor("#383842"))
+            background = keyBg("#2B2B35", 8f)
             setTextColor(Color.WHITE)
-            setPadding(12, 4, 12, 4)
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { leftMargin = 8 }
+            setPadding(dp(9), 0, dp(9), 0)
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(34)).apply {
+                leftMargin = dp(4)
+            }
             setOnClickListener {
-                humanTyposEnabled = !humanTyposEnabled
-                typosBtn.text = if (humanTyposEnabled) "Опечатки: ВКЛ" else "Опечатки: ВЫКЛ"
+                typosEnabled = !typosEnabled
+                typosBtn.text = if (typosEnabled) "Опеч: ВКЛ" else "Опеч: ВЫКЛ"
             }
         }
 
         speedLabel = TextView(this).apply {
-            text = " $initWpm WPM "
-            setTextColor(Color.LTGRAY)
+            text = "$currentWpm WPM"
+            setTextColor(Color.parseColor("#E4E4E7"))
             textSize = 11f
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(5), 0, dp(2), 0)
         }
 
         val speedSeek = SeekBar(this).apply {
-            max = 250
-            progress = (initWpm - 30).coerceIn(0, 250)
+            max = 370
+            progress = (currentWpm - 30).coerceIn(0, 370)
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
-                    val wpm = progress + 30
-                    speedLabel.text = " $wpm WPM "
-                    baseDelayMs = (60000L / (wpm * 5)).coerceAtLeast(15L)
+                    currentWpm = progress + 30
+                    speedLabel.text = "$currentWpm WPM"
                 }
                 override fun onStartTrackingTouch(sb: SeekBar?) {}
                 override fun onStopTrackingTouch(sb: SeekBar?) {}
@@ -141,19 +208,20 @@ class AutoTyperIME : InputMethodService() {
         }
 
         topBar.addView(startStopBtn)
+        topBar.addView(resetBtn)
         topBar.addView(clipBtn)
         topBar.addView(typosBtn)
         topBar.addView(speedLabel)
         topBar.addView(speedSeek)
         root.addView(topBar)
 
-        previewText = TextView(this).apply {
-            text = "Текст: ${targetText.replace("\n", " ").take(60)}"
-            setTextColor(Color.parseColor("#9CA3AF"))
+        statusText = TextView(this).apply {
+            setTextColor(Color.parseColor("#A1A1AA"))
             textSize = 11f
-            setPadding(10, 3, 10, 5)
+            setPadding(dp(6), dp(2), dp(6), dp(6))
         }
-        root.addView(previewText)
+        updateStatusText()
+        root.addView(statusText)
 
         keyboardContainer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -164,13 +232,21 @@ class AutoTyperIME : InputMethodService() {
         return root
     }
 
+    private fun updateStatusText() {
+        val pct = if (targetText.isNotEmpty()) ((currentIndex * 100) / targetText.length).coerceIn(0, 100) else 0
+        val rangeStr = if (minWords > 0 && maxWords > 0) "$minWords-$maxWords сл." else "весь текст"
+        statusText.text = "[$pct% | $rangeStr] ${targetText.replace("
+", " ").take(48)}"
+    }
+
     private fun pasteFromClipboard() {
         val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         val clip = cm.primaryClip?.getItemAt(0)?.text?.toString()
         if (!clip.isNullOrEmpty()) {
             targetText = clip
             currentIndex = 0
-            previewText.text = "Буфер (${targetText.length}): ${targetText.replace("\n", " ").take(55)}"
+            wordsCompletedInMsg = 0
+            updateStatusText()
         }
     }
 
@@ -181,8 +257,12 @@ class AutoTyperIME : InputMethodService() {
         val rows: List<String> = when (currentMode) {
             LayoutMode.RU -> listOf("йцукенгшщзхъ", "фывапролджэ", "ячсмитьбю")
             LayoutMode.EN -> listOf("qwertyuiop", "asdfghjkl", "zxcvbnm")
-            LayoutMode.SYMBOLS -> listOf("1234567890", "@#\$%&-+()/", "*\"':;!?.,_")
+            LayoutMode.SYMBOLS -> listOf("1234567890", "@#\$%&-+()/", "*"':;!?.,_")
         }
+
+        val keyHeight = dp(44)
+        val marginH = dp(2)
+        val marginV = dp(3)
 
         for (row in rows) {
             val rowLayout = LinearLayout(this).apply {
@@ -193,11 +273,13 @@ class AutoTyperIME : InputMethodService() {
                 val displayChar = if (isShifted && rawChar.isLetter()) rawChar.uppercaseChar() else rawChar
                 val btn = Button(this).apply {
                     text = displayChar.toString()
-                    textSize = 15f
+                    isAllCaps = false
+                    textSize = 17f
                     setTextColor(Color.WHITE)
-                    setBackgroundColor(Color.parseColor("#2B2B33"))
-                    layoutParams = LinearLayout.LayoutParams(0, 112, 1f).apply {
-                        setMargins(3, 4, 3, 4)
+                    background = keyBg("#26262E", 8f)
+                    stateListAnimator = null
+                    layoutParams = LinearLayout.LayoutParams(0, keyHeight, 1f).apply {
+                        setMargins(marginH, marginV, marginH, marginV)
                     }
                     setPadding(0, 0, 0, 0)
                     setOnClickListener { commitCharManual(displayChar) }
@@ -213,49 +295,63 @@ class AutoTyperIME : InputMethodService() {
             gravity = Gravity.CENTER
         }
 
-        val shiftBtn = Button(this).apply {
-            text = if (isShifted) "⇧ ON" else "⇧"
-            setTextColor(Color.WHITE)
-            setBackgroundColor(if (isShifted) Color.parseColor("#4F46E5") else Color.parseColor("#3A3A44"))
-            layoutParams = LinearLayout.LayoutParams(0, 112, 1.3f).apply { setMargins(3, 4, 3, 4) }
-            setOnClickListener {
-                isShifted = !isShifted
-                rebuildKeyboard()
+        fun makeActionBtn(label: String, weight: Float, bgHex: String, onClick: () -> Unit): Button {
+            return Button(this).apply {
+                text = label
+                isAllCaps = false
+                textSize = 14f
+                setTextColor(Color.WHITE)
+                background = keyBg(bgHex, 8f)
+                stateListAnimator = null
+                setPadding(0, 0, 0, 0)
+                layoutParams = LinearLayout.LayoutParams(0, keyHeight, weight).apply {
+                    setMargins(marginH, marginV, marginH, marginV)
+                }
+                setOnClickListener { onClick() }
             }
         }
 
-        val modeBtn = Button(this).apply {
-            text = if (currentMode == LayoutMode.SYMBOLS) "АБВ" else "?123"
-            setTextColor(Color.WHITE)
-            setBackgroundColor(Color.parseColor("#3A3A44"))
-            layoutParams = LinearLayout.LayoutParams(0, 112, 1.3f).apply { setMargins(3, 4, 3, 4) }
-            setOnClickListener {
-                currentMode = if (currentMode == LayoutMode.SYMBOLS) LayoutMode.RU else LayoutMode.SYMBOLS
-                rebuildKeyboard()
-            }
+        val shiftBtn = makeActionBtn(
+            "⇧",
+            1.3f,
+            if (isShifted) "#3B82F6" else "#34343E"
+        ) {
+            isShifted = !isShifted
+            rebuildKeyboard()
         }
 
-        val langBtn = Button(this).apply {
-            text = if (currentMode == LayoutMode.EN) "RU" else "EN"
-            setTextColor(Color.WHITE)
-            setBackgroundColor(Color.parseColor("#3A3A44"))
-            layoutParams = LinearLayout.LayoutParams(0, 112, 1.2f).apply { setMargins(3, 4, 3, 4) }
-            setOnClickListener {
-                currentMode = if (currentMode == LayoutMode.EN) LayoutMode.RU else LayoutMode.EN
-                rebuildKeyboard()
-            }
+        val modeBtn = makeActionBtn(
+            if (currentMode == LayoutMode.SYMBOLS) "АБВ" else "?123",
+            1.3f,
+            "#34343E"
+        ) {
+            currentMode = if (currentMode == LayoutMode.SYMBOLS) LayoutMode.RU else LayoutMode.SYMBOLS
+            rebuildKeyboard()
+        }
+
+        val langBtn = makeActionBtn(
+            if (currentMode == LayoutMode.EN) "RU" else "EN",
+            1.2f,
+            "#34343E"
+        ) {
+            currentMode = if (currentMode == LayoutMode.EN) LayoutMode.RU else LayoutMode.EN
+            rebuildKeyboard()
         }
 
         val spaceBtn = Button(this).apply {
             text = when (currentMode) {
-                LayoutMode.RU -> "РУССКИЙ"
-                LayoutMode.EN -> "ENGLISH"
-                LayoutMode.SYMBOLS -> "ПРОБЕЛ"
+                LayoutMode.RU -> "Русский"
+                LayoutMode.EN -> "English"
+                LayoutMode.SYMBOLS -> "Пробел"
             }
-            textSize = 11f
-            setTextColor(Color.parseColor("#D1D5DB"))
-            setBackgroundColor(Color.parseColor("#2B2B33"))
-            layoutParams = LinearLayout.LayoutParams(0, 112, 3.5f).apply { setMargins(3, 4, 3, 4) }
+            isAllCaps = false
+            textSize = 13f
+            setTextColor(Color.parseColor("#A1A1AA"))
+            background = keyBg("#26262E", 8f)
+            stateListAnimator = null
+            layoutParams = LinearLayout.LayoutParams(0, keyHeight, 3.6f).apply {
+                setMargins(marginH, marginV, marginH, marginV)
+            }
 
             var lastX = 0f
             var moved = false
@@ -268,7 +364,7 @@ class AutoTyperIME : InputMethodService() {
                     }
                     MotionEvent.ACTION_MOVE -> {
                         val dx = event.x - lastX
-                        if (abs(dx) > 22f) {
+                        if (abs(dx) > 20f) {
                             moved = true
                             moveCursor(if (dx > 0) 1 else -1)
                             lastX = event.x
@@ -288,23 +384,13 @@ class AutoTyperIME : InputMethodService() {
         }
         keyButtons[' '] = spaceBtn
 
-        val backspaceBtn = Button(this).apply {
-            text = "⌫"
-            setTextColor(Color.WHITE)
-            setBackgroundColor(Color.parseColor("#3A3A44"))
-            layoutParams = LinearLayout.LayoutParams(0, 112, 1.4f).apply { setMargins(3, 4, 3, 4) }
-            setOnClickListener { sendBackspace() }
+        val backspaceBtn = makeActionBtn("⌫", 1.4f, "#34343E") {
+            sendBackspace()
         }
-        keyButtons['\b'] = backspaceBtn
+        keyButtons[''] = backspaceBtn
 
-        val enterBtn = Button(this).apply {
-            text = "↵"
-            setTextColor(Color.WHITE)
-            setBackgroundColor(Color.parseColor("#2563EB"))
-            layoutParams = LinearLayout.LayoutParams(0, 112, 1.4f).apply { setMargins(3, 4, 3, 4) }
-            setOnClickListener {
-                currentInputConnection?.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER))
-            }
+        val enterBtn = makeActionBtn("➤", 1.4f, "#2563EB") {
+            sendDesktopEnter()
         }
 
         bottomRow.addView(shiftBtn)
@@ -314,6 +400,43 @@ class AutoTyperIME : InputMethodService() {
         bottomRow.addView(backspaceBtn)
         bottomRow.addView(enterBtn)
         keyboardContainer.addView(bottomRow)
+    }
+
+    // Настоящая десктопная отправка Enter / IME_ACTION_SEND
+    private fun sendDesktopEnter() {
+        val ic = currentInputConnection ?: return
+        ic.finishComposingText()
+
+        val actionSent = ic.performEditorAction(EditorInfo.IME_ACTION_SEND)
+        if (!actionSent) {
+            ic.performEditorAction(EditorInfo.IME_ACTION_GO)
+        }
+
+        val now = SystemClock.uptimeMillis()
+        val downEvent = KeyEvent(
+            now,
+            now,
+            KeyEvent.ACTION_DOWN,
+            KeyEvent.KEYCODE_ENTER,
+            0,
+            0,
+            -1,
+            0,
+            KeyEvent.FLAG_SOFT_KEYBOARD or KeyEvent.FLAG_KEEP_TOUCH_MODE
+        )
+        val upEvent = KeyEvent(
+            now,
+            now + 15L,
+            KeyEvent.ACTION_UP,
+            KeyEvent.KEYCODE_ENTER,
+            0,
+            0,
+            -1,
+            0,
+            KeyEvent.FLAG_SOFT_KEYBOARD or KeyEvent.FLAG_KEEP_TOUCH_MODE
+        )
+        ic.sendKeyEvent(downEvent)
+        ic.sendKeyEvent(upEvent)
     }
 
     private fun moveCursor(delta: Int) {
@@ -331,15 +454,32 @@ class AutoTyperIME : InputMethodService() {
         }
     }
 
+    private fun rollNewWordTarget() {
+        wordsCompletedInMsg = 0
+        targetWordsForMsg = if (minWords > 0 && maxWords >= minWords) {
+            Random.nextInt(minWords, maxWords + 1)
+        } else {
+            Int.MAX_VALUE
+        }
+    }
+
     private fun toggleTyping() {
         if (isTyping) {
             stopTyping()
         } else {
-            if (currentIndex >= targetText.length) currentIndex = 0
+            reloadPrefs()
+            if (targetText.isEmpty()) return
+            if (currentIndex >= targetText.length) {
+                currentIndex = 0
+            }
+            while (currentIndex < targetText.length && targetText[currentIndex].isWhitespace()) {
+                currentIndex++
+            }
+            rollNewWordTarget()
             isTyping = true
             startStopBtn.text = "STOP"
-            startStopBtn.setBackgroundColor(Color.parseColor("#DC2626"))
-            scheduleNextChar()
+            startStopBtn.background = keyBg("#DC2626", 8f)
+            scheduleNextStep()
         }
     }
 
@@ -347,18 +487,67 @@ class AutoTyperIME : InputMethodService() {
         isTyping = false
         handler.removeCallbacksAndMessages(null)
         startStopBtn.text = "START"
-        startStopBtn.setBackgroundColor(Color.parseColor("#16A34A"))
+        startStopBtn.background = keyBg("#16A34A", 8f)
+        updateStatusText()
     }
 
-    private fun scheduleNextChar() {
-        if (!isTyping || currentIndex >= targetText.length) {
+    private fun scheduleNextStep() {
+        if (!isTyping) return
+
+        // Дошли до конца текста
+        if (currentIndex >= targetText.length) {
+            if (autoSendEnabled) {
+                sendDesktopEnter()
+            }
+            currentIndex = 0
+            wordsCompletedInMsg = 0
             stopTyping()
             return
         }
 
-        val targetChar = targetText[currentIndex]
-        val lowerChar = targetChar.lowercaseChar()
+        val ch = targetText[currentIndex]
 
+        // Граница слова: пробел или перевод строки
+        if (ch.isWhitespace()) {
+            wordsCompletedInMsg++
+            while (currentIndex < targetText.length && targetText[currentIndex].isWhitespace()) {
+                currentIndex++
+            }
+
+            val hasMoreText = currentIndex < targetText.length
+            val hitWordLimit = (minWords > 0 && maxWords >= minWords && wordsCompletedInMsg >= targetWordsForMsg)
+
+            if (hitWordLimit) {
+                if (autoSendEnabled) {
+                    sendDesktopEnter()
+                }
+                rollNewWordTarget()
+                updateStatusText()
+
+                if (!hasMoreText) {
+                    stopTyping()
+                    return
+                }
+
+                // Короткая десктопная пауза между сообщениями
+                val nextMsgDelay = max(90L, (14000L / currentWpm))
+                handler.postDelayed({ scheduleNextStep() }, nextMsgDelay)
+                return
+            } else if (hasMoreText) {
+                // Обычный пробел между словами в одном сообщении
+                commitChar(' ')
+                handler.postDelayed({ scheduleNextStep() }, calculateDesktopDelay(' '))
+                return
+            } else {
+                if (autoSendEnabled) {
+                    sendDesktopEnter()
+                }
+                stopTyping()
+                return
+            }
+        }
+
+        val lowerChar = ch.lowercaseChar()
         if (lowerChar in "qwertyuiopasdfghjklzxcvbnm" && currentMode != LayoutMode.EN) {
             currentMode = LayoutMode.EN
             rebuildKeyboard()
@@ -367,62 +556,54 @@ class AutoTyperIME : InputMethodService() {
             rebuildKeyboard()
         }
 
+        // Опечатка строго без исправления: ставим соседний символ и идём дальше
         val neighbors = adjacentKeys[lowerChar]
-        if (humanTyposEnabled && neighbors != null && Random.nextInt(100) < 4) {
-            val typoChar = neighbors.random()
-            typeWithVisualPress(typoChar)
-
-            handler.postDelayed({
-                if (!isTyping) return@postDelayed
-                animateKeyPress('\b')
-                sendBackspace()
-
-                handler.postDelayed({
-                    if (!isTyping) return@postDelayed
-                    typeWithVisualPress(targetChar)
-                    currentIndex++
-                    handler.postDelayed({ scheduleNextChar() }, calculateHumanDelay(targetChar))
-                }, Random.nextLong(85, 165))
-            }, Random.nextLong(170, 340))
-            return
+        val outChar = if (typosEnabled && neighbors != null && Random.nextInt(100) < 4) {
+            val typo = neighbors.random()
+            if (ch.isUpperCase()) typo.uppercaseChar() else typo
+        } else {
+            ch
         }
 
-        typeWithVisualPress(targetChar)
+        commitChar(outChar)
         currentIndex++
-        handler.postDelayed({ scheduleNextChar() }, calculateHumanDelay(targetChar))
+        if (currentIndex % 12 == 0) {
+            updateStatusText()
+        }
+        handler.postDelayed({ scheduleNextStep() }, calculateDesktopDelay(outChar))
     }
 
-    private fun typeWithVisualPress(ch: Char) {
+    private fun commitChar(ch: Char) {
         animateKeyPress(ch.lowercaseChar())
         currentInputConnection?.commitText(ch.toString(), 1)
     }
 
     private fun animateKeyPress(ch: Char) {
         val btn = keyButtons[ch] ?: return
-        val baseColor = if (ch == '\b') "#3A3A44" else "#2B2B33"
-        btn.setBackgroundColor(Color.parseColor("#6B7280"))
-        btn.scaleX = 0.92f
-        btn.scaleY = 0.92f
+        val baseColor = if (ch == '') "#34343E" else "#26262E"
+        btn.background = keyBg("#52525E", 8f)
+        btn.scaleX = 0.94f
+        btn.scaleY = 0.94f
 
         handler.postDelayed({
-            btn.setBackgroundColor(Color.parseColor(baseColor))
+            btn.background = keyBg(baseColor, 8f)
             btn.scaleX = 1.0f
             btn.scaleY = 1.0f
-        }, Random.nextLong(60, 95))
+        }, 45L)
     }
 
     private fun sendBackspace() {
         currentInputConnection?.deleteSurroundingText(1, 0)
     }
 
-    private fun calculateHumanDelay(ch: Char): Long {
-        val jitter = Random.nextDouble(0.5, 1.5)
-        var delay = (baseDelayMs * jitter).toLong()
-
-        if (ch == ' ') delay += Random.nextLong(35, 120)
-        if (ch in listOf('.', ',', '!', '?', '\n')) delay += Random.nextLong(160, 400)
-        if (Random.nextInt(100) < 3) delay += Random.nextLong(280, 620)
-
-        return max(15L, delay)
+    // Честный WPM: 1 слово = 5 символов => 60000 / (WPM * 5) = 12000 / WPM мс на символ
+    private fun calculateDesktopDelay(ch: Char): Long {
+        val msPerChar = 12000.0 / currentWpm
+        val jitter = Random.nextDouble(0.85, 1.15)
+        var delay = (msPerChar * jitter).toLong()
+        if (ch in listOf('.', ',', '!', '?')) {
+            delay += (msPerChar * 0.25).toLong()
+        }
+        return max(8L, delay)
     }
 }
