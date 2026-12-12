@@ -47,7 +47,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         val title = TextView(this).apply {
-            text = "AutoTyper Desktop-Style (TG)"
+            text = "AutoTyper Desktop-Style v5"
             textSize = 21f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.WHITE)
@@ -192,7 +192,7 @@ class MainActivity : AppCompatActivity() {
                     .apply()
                 Toast.makeText(
                     context,
-                    "Сохранено: ${wpmSeek.progress + 30} WPM, слов $minW–$fixedMax",
+                    "Сохранено: ${wpmSeek.progress + 30} WPM, слов $minW-$fixedMax",
                     Toast.LENGTH_SHORT
                 ).show()
             }
